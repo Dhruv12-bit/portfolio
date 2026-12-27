@@ -84,7 +84,21 @@ function getIconOffset(iconEl) {
     };
 }
 
+const closeTimers = new WeakMap();
+const openTimers = new WeakMap();
+
 function openWindow(windowEl, iconEl) {
+    const pendingClose = closeTimers.get(windowEl);
+    if (pendingClose) {
+        clearTimeout(pendingClose);
+        closeTimers.delete(windowEl);
+    }
+    const pendingOpen = openTimers.get(windowEl);
+    if (pendingOpen) {
+        clearTimeout(pendingOpen);
+        openTimers.delete(windowEl);
+    }
+
     const allWindows = [
         { win: terminal, icon: terminalIcon },
         { win: projectsWindow, icon: projectsIcon },
@@ -105,24 +119,39 @@ function openWindow(windowEl, iconEl) {
     windowEl.style.setProperty('--ox', dx + 'px');
     windowEl.style.setProperty('--oy', dy + 'px');
     windowEl.style.setProperty('--s', 0.05);
-    setTimeout(() => {
+    const tid = setTimeout(() => {
+        openTimers.delete(windowEl);
         windowEl.style.setProperty('--ox', '0px');
         windowEl.style.setProperty('--oy', '0px');
         windowEl.style.setProperty('--s', 1);
         windowEl.classList.add('open');
     }, 10);
+    openTimers.set(windowEl, tid);
     windowEl.focus();
 }
 
 function closeWindow(windowEl, iconEl) {
+    const pendingOpen = openTimers.get(windowEl);
+    if (pendingOpen) {
+        clearTimeout(pendingOpen);
+        openTimers.delete(windowEl);
+    }
+    const pendingClose = closeTimers.get(windowEl);
+    if (pendingClose) {
+        clearTimeout(pendingClose);
+        closeTimers.delete(windowEl);
+    }
+
     const { dx, dy } = getIconOffset(iconEl);
     windowEl.classList.remove('open');
     windowEl.style.setProperty('--ox', dx + 'px');
     windowEl.style.setProperty('--oy', dy + 'px');
     windowEl.style.setProperty('--s', 0.05);
-    setTimeout(() => {
+    const tid = setTimeout(() => {
+        closeTimers.delete(windowEl);
         windowEl.style.display = 'none';
     }, 400);
+    closeTimers.set(windowEl, tid);
 }
 
 // Terminal functionality
@@ -149,6 +178,8 @@ document.getElementById('close-terminal').addEventListener('click', function () 
 
 document.getElementById('minimize-terminal').addEventListener('click', function () {
     closeWindow(terminal, terminalIcon);
+    clearInterval(typingInterval);
+    terminalCursor.classList.remove('typing');
 });
 
 // Projects window functionality
@@ -326,11 +357,20 @@ document.addEventListener('keydown', (e) => {
     let currentScales = new Array(icons.length).fill(1);
     let raf = null;
 
-    const iconBaseWidths = icons.map(icon => icon.getBoundingClientRect().width);
+    let iconBaseWidths = icons.map(icon => icon.getBoundingClientRect().width || 55);
+    function refreshIconMetrics() {
+        iconBaseWidths = icons.map(icon => icon.getBoundingClientRect().width || 55);
+        labels.forEach((label, i) => {
+            if (!label) return;
+            const baseHeight = icons[i].getBoundingClientRect().height || 55;
+            label.style.bottom = (baseHeight * MAX_SCALE + 14) + 'px';
+        });
+    }
+    window.addEventListener('resize', refreshIconMetrics);
 
     labels.forEach((label, i) => {
         if (!label) return;
-        const baseHeight = icons[i].getBoundingClientRect().height;
+        const baseHeight = icons[i].getBoundingClientRect().height || 55;
         label.style.opacity = '0';
         label.style.position = 'absolute';
         label.style.bottom = (baseHeight * MAX_SCALE + 14) + 'px';
